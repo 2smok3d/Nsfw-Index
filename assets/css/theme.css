@@ -348,6 +348,12 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 }
 .c-fav:hover,.c-fav.on{color:var(--crimson-bright)}
 .c-fav:active{transform:scale(.85)}
+/* a pair of per-card buttons (e.g. edit + remove on a saved video) —
+   positions the whole group where a lone .c-fav positions itself, and
+   lets its .c-fav children sit side by side instead of stacking on
+   the same top-right corner */
+.card-fav-group{position:absolute;top:8px;right:8px;display:flex;gap:4px;z-index:1}
+.card-fav-group .c-fav{position:static}
 .c-tag{
   font-size:.56rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
   background:var(--grad-gold);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:1px;

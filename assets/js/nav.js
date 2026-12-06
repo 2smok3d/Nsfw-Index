@@ -134,6 +134,16 @@ const NB = (() => {
     window.addEventListener('scroll', () => btn.classList.toggle('vis', scrollY > 500), { passive: true });
   }
 
+  // the curated sites.js directory plus any sites the visitor has
+  // added themselves (Store.addCustomSite, via the Directory page) —
+  // every consumer of the dataset (search, recommendations, most
+  // visited, the directory grid, the command palette) reads through
+  // this instead of the raw SITES global, so a custom site behaves
+  // exactly like a curated one everywhere except sites.js itself.
+  function allSites() {
+    return SITES.concat(Store.getCustomSites());
+  }
+
   // bare hostname for display (e.g. a bookmark card with no title) —
   // shared by views/home.js and views/bookmarks.js
   function hostOf(url) {
@@ -229,5 +239,5 @@ const NB = (() => {
     });
   }
 
-  return { PAGES, toast, initChrome, setActive, configureHeader, siteIcon, hostOf };
+  return { PAGES, toast, initChrome, setActive, configureHeader, siteIcon, hostOf, allSites };
 })();

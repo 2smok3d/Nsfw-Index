@@ -3,7 +3,7 @@ const HomeMemory = (() => {
   function ranked(limit = 6) {
     const visits = Store.getVisits();
     return Object.entries(visits)
-      .map(([id, count]) => ({ site: SITES.find(s => s.id === id), count }))
+      .map(([id, count]) => ({ site: NB.allSites().find(s => s.id === id), count }))
       .filter(x => x.site)
       .sort((a, b) => b.count - a.count)
       .slice(0, limit);
