@@ -38,6 +38,43 @@ const Store = (() => {
   function removeVideoBookmark(id) {
     set('video_bookmarks', getVideoBookmarks().filter(b => b.id !== id));
   }
+  function updateVideoBookmark(id, patch) {
+    const list = getVideoBookmarks();
+    const i = list.findIndex(b => b.id === id);
+    if (i === -1) return null;
+    const next = {
+      ...list[i],
+      url: patch.url !== undefined ? patch.url : list[i].url,
+      title: patch.title !== undefined ? String(patch.title).trim() : list[i].title,
+      note: patch.note !== undefined ? String(patch.note).trim() : list[i].note,
+      tags: patch.tags !== undefined ? patch.tags.map(t => String(t).trim()).filter(Boolean) : list[i].tags,
+    };
+    list[i] = next;
+    set('video_bookmarks', list);
+    return next;
+  }
+
+  // ── custom (user-added) sites — layered on top of the curated
+  // sites.js directory, shown in the Directory grid and folded into
+  // search/recommendations alongside it (see NB.allSites()). Never
+  // written back to sites.js — this is a per-browser addition only. ──
+  function getCustomSites() { return get('custom_sites', []); } // [{id,name,url,category,tags,note,addedAt}]
+  function addCustomSite({ name, url, category, tags, note }) {
+    const list = getCustomSites();
+    const entry = {
+      id: 'cs_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      name: (name || '').trim(), url, category: category || 'taboo',
+      tags: (tags || []).map(t => t.trim()).filter(Boolean),
+      note: (note || '').trim(),
+      addedAt: Date.now(),
+    };
+    list.unshift(entry);
+    set('custom_sites', list);
+    return entry;
+  }
+  function removeCustomSite(id) {
+    set('custom_sites', getCustomSites().filter(s => s.id !== id));
+  }
 
   // ── visit counts (directory — drives "most visited" ordering) ──
   function getVisits() { return get('visits', {}); } // { siteId: count }
@@ -53,7 +90,8 @@ const Store = (() => {
 
   return {
     get, set, remove,
-    getVideoBookmarks, addVideoBookmark, removeVideoBookmark,
+    getVideoBookmarks, addVideoBookmark, removeVideoBookmark, updateVideoBookmark,
+    getCustomSites, addCustomSite, removeCustomSite,
     getVisits, recordVisit,
     ageVerified, setAgeVerified,
   };

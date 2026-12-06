@@ -1,13 +1,22 @@
 /* Noir Index — video bookmarks. The app never fetches or previews these
    links; you paste one in yourself (or capture it with the bookmarklet
    below, which reads the page you're already on) and it's stored
-   locally, nothing more. */
+   locally, nothing more. Search/edit/export/import all operate on
+   that same local list — nothing here ever leaves the browser. */
 (function(){
- const S={activeTags:new Set()};
+ const S={activeTags:new Set(),query:'',editId:null};
  const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const norm=s=>String(s||'').toLowerCase().normalize('NFKD').replace(/[\p{M}]/gu,'');
  function isHttpUrl(s){try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch(e){return false}}
  function popularTags(list,n){const f={};list.forEach(b=>(b.tags||[]).forEach(t=>f[t]=(f[t]||0)+1));return Object.keys(f).sort((a,b)=>f[b]-f[a]).slice(0,n)}
- function filtered(all){return S.activeTags.size?all.filter(b=>(b.tags||[]).some(t=>S.activeTags.has(t))):all}
+ function filtered(all){
+  let list=S.activeTags.size?all.filter(b=>(b.tags||[]).some(t=>S.activeTags.has(t))):all;
+  if(S.query.trim()){
+   const q=norm(S.query);
+   list=list.filter(b=>norm([b.title,b.note,NB.hostOf(b.url),...(b.tags||[])].join(' ')).includes(q));
+  }
+  return list;
+ }
 
  // The bookmarklet: dragged to the browser's bookmarks bar, it runs
  // IN the page you're currently viewing — so reading that page's own
@@ -35,7 +44,10 @@
  function card(b){
   const label=b.title||NB.hostOf(b.url);
   return `<a class="card richer-card faved" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">
-    <button class="c-fav on" data-remove="${esc(b.id)}" title="Remove" aria-label="Remove ${esc(label)} from saved">✕</button>
+    <div class="card-fav-group">
+      <button class="c-fav" data-edit="${esc(b.id)}" title="Edit" aria-label="Edit ${esc(label)}">✎</button>
+      <button class="c-fav on" data-remove="${esc(b.id)}" title="Remove" aria-label="Remove ${esc(label)} from saved">✕</button>
+    </div>
     <div class="c-title-row">${NB.siteIcon(label,b.url)}<div class="c-name">${esc(label)}</div></div>
     ${b.note?`<div class="c-note">${esc(b.note)}</div>`:''}
     <div class="site-card-meta">${(b.tags||[]).slice(0,3).map(t=>`<span class="site-meta-chip">${esc(t)}</span>`).join('')}<span class="site-meta-chip">${esc(NB.hostOf(b.url))}</span></div>
@@ -51,11 +63,72 @@
   if(!all.length){
    el.innerHTML=`<div class="empty"><div class="empty-icon">♥</div><div class="empty-txt">Nothing saved yet — paste a video's link below, or drag the bookmarklet above into your bookmarks bar.</div></div>`;
   }else if(!list.length){
-   el.innerHTML=`<div class="empty"><div class="empty-icon">⌕</div><div class="empty-txt">No matches for that tag filter. Clear it to see everything.</div></div>`;
+   el.innerHTML=`<div class="empty"><div class="empty-icon">⌕</div><div class="empty-txt">No matches. Clear the search or tag filter to see everything.</div></div>`;
   }else{
    el.innerHTML=`<div class="res-hdr">${list.length} of ${all.length} saved video${all.length===1?'':'s'}</div><div class="card-grid">${list.map(card).join('')}</div>`;
   }
   wire();
+ }
+
+ function openEdit(id){
+  const b=Store.getVideoBookmarks().find(x=>x.id===id);
+  if(!b)return;
+  S.editId=id;
+  document.getElementById('editUrl').value=b.url;
+  document.getElementById('editTitle').value=b.title||'';
+  document.getElementById('editNote').value=b.note||'';
+  document.getElementById('editTags').value=(b.tags||[]).join(', ');
+  document.getElementById('editModal').classList.add('open');
+  setTimeout(()=>document.getElementById('editUrl').focus(),30);
+ }
+ function closeEdit(){
+  document.getElementById('editModal').classList.remove('open');
+  S.editId=null;
+ }
+ function saveEdit(){
+  if(!S.editId)return;
+  const url=document.getElementById('editUrl').value.trim();
+  if(!isHttpUrl(url)){toast('Needs a valid http(s) link');return}
+  Store.updateVideoBookmark(S.editId,{
+   url,
+   title:document.getElementById('editTitle').value,
+   note:document.getElementById('editNote').value,
+   tags:document.getElementById('editTags').value.split(','),
+  });
+  toast('Saved ✓','gold');
+  closeEdit();
+  renderList();
+ }
+
+ function exportBookmarks(){
+  const all=Store.getVideoBookmarks();
+  if(!all.length){toast('Nothing to export yet');return}
+  const blob=new Blob([JSON.stringify(all,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='noir-index-bookmarks.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('Exported ✓','gold');
+ }
+ function importBookmarks(file){
+  const reader=new FileReader();
+  reader.onload=()=>{
+   let incoming;
+   try{incoming=JSON.parse(reader.result)}catch(e){toast("That file isn't valid JSON");return}
+   if(!Array.isArray(incoming)){toast('Expected a bookmarks export file');return}
+   const seen=new Set(Store.getVideoBookmarks().map(b=>b.url));
+   let added=0;
+   incoming.forEach(b=>{
+    if(!b||!isHttpUrl(b.url)||seen.has(b.url))return;
+    Store.addVideoBookmark({url:b.url,title:b.title,note:b.note,tags:b.tags});
+    seen.add(b.url);
+    added++;
+   });
+   toast(added?`Imported ${added} bookmark${added===1?'':'s'}`:'Nothing new to import','gold');
+   renderList();
+  };
+  reader.readAsText(file);
  }
 
  function wire(){
@@ -66,10 +139,14 @@
    toast('Removed');
    renderList();
   }));
+  document.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{
+   e.preventDefault();e.stopPropagation();
+   openEdit(b.dataset.edit);
+  }));
  }
 
  function render(container,params){
-  S.activeTags=new Set();
+  S.activeTags=new Set();S.query='';S.editId=null;
   NB.configureHeader(null);
 
   const prefill=params&&params.get('add')==='1'?{
@@ -94,8 +171,33 @@
      </div>
      <button class="btn btn-gold" id="bmAdd" style="width:auto;padding:10px 18px;margin-top:4px">+ Add Bookmark</button>
    </div>
-   <div class="panel" id="bmTagsPanel" style="padding:14px 16px;margin-bottom:14px"><div class="small">Filter by tag</div><div id="bmTags" class="chip-row mt"></div></div>
-   <div id="bmList"></div>`;
+
+   <div class="panel" style="padding:14px 16px;margin-bottom:14px">
+     <div class="row" style="align-items:center">
+       <div class="field" style="flex:2;margin-bottom:0"><input id="bmSearch" type="search" placeholder="Search your saved videos…" aria-label="Search your saved videos" autocomplete="off"></div>
+       <button class="btn btn-ghost" id="bmExport" style="width:auto;padding:9px 14px;flex:0 0 auto">⇩ Export</button>
+       <button class="btn btn-ghost" id="bmImportBtn" style="width:auto;padding:9px 14px;flex:0 0 auto">⇧ Import</button>
+       <input type="file" id="bmImportFile" accept="application/json" style="display:none">
+     </div>
+     <div class="small" style="margin-top:10px">Filter by tag</div>
+     <div id="bmTags" class="chip-row mt"></div>
+   </div>
+   <div id="bmList"></div>
+
+   <div class="modal-bg" id="editModal">
+     <div class="sheet" role="dialog" aria-modal="true" aria-label="Edit bookmark">
+       <div class="sheet-handle"></div>
+       <div class="sheet-title">Edit bookmark</div>
+       <div class="field"><label>Video URL</label><input id="editUrl" type="url" autocomplete="off"></div>
+       <div class="field"><label>Title</label><input id="editTitle" type="text" autocomplete="off"></div>
+       <div class="field"><label>Note</label><input id="editNote" type="text" autocomplete="off"></div>
+       <div class="field"><label>Tags (comma separated)</label><input id="editTags" type="text" autocomplete="off"></div>
+       <div class="row">
+         <button class="btn btn-gold" id="editSave" style="width:auto;padding:10px 18px">Save</button>
+         <button class="btn btn-ghost" id="editCancel" style="width:auto;padding:10px 18px">Cancel</button>
+       </div>
+     </div>
+   </div>`;
 
   const urlEl=document.getElementById('bmUrl'),titleEl=document.getElementById('bmTitle'),noteEl=document.getElementById('bmNote'),tagsInputEl=document.getElementById('bmTagsInput');
   if(prefill){
@@ -113,6 +215,23 @@
   };
   document.getElementById('bmAdd').onclick=add;
   [urlEl,titleEl,noteEl,tagsInputEl].forEach(el=>el.addEventListener('keydown',e=>{if(e.key==='Enter')add()}));
+
+  const searchEl=document.getElementById('bmSearch');
+  searchEl.addEventListener('input',()=>{S.query=searchEl.value;renderList()});
+
+  document.getElementById('bmExport').onclick=exportBookmarks;
+  const importFile=document.getElementById('bmImportFile');
+  document.getElementById('bmImportBtn').onclick=()=>importFile.click();
+  importFile.addEventListener('change',()=>{
+   if(importFile.files[0])importBookmarks(importFile.files[0]);
+   importFile.value='';
+  });
+
+  const modal=document.getElementById('editModal');
+  modal.addEventListener('click',e=>{if(e.target===modal)closeEdit()});
+  document.getElementById('editSave').onclick=saveEdit;
+  document.getElementById('editCancel').onclick=closeEdit;
+  ['editUrl','editTitle','editNote','editTags'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Enter')saveEdit()}));
 
   renderList();
  }
