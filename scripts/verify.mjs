@@ -2,9 +2,13 @@
 /* ============================================================
    verify.mjs — fast, dependency-free sanity checks:
      1. every local href/src referenced by an .html file exists
-     2. every assets/js/*.js file is syntactically valid
+     2. every .js file under assets/js/ (plus sites.js, sw.js) parses
      3. assets/data/sites.js has no duplicate ids and every
         entry's category is one of the declared CATEGORIES
+     4. every expected SPA route is registered
+     5. manifest.json parses and its icons exist
+     6. theme.css still contains the base design system
+     7. every script index.html loads is in sw.js's offline precache
    No npm dependencies — keeps CI as self-contained as the site.
    ============================================================ */
 import { readdirSync, existsSync, readFileSync, statSync } from 'node:fs';

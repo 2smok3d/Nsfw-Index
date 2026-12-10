@@ -6,7 +6,7 @@
    The one search bar lives on Home — this page is just the full list. */
 (function(){
   const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  function isHttpUrl(s){try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch(e){return false}}
+  function isHttpUrl(s){if(/\s/.test(s))return false;try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch(e){return false}}
   function taggedSites(){return NB.allSites().map(s=>({...s,_custom:s.id.startsWith('cs_')}))}
   function withVisits(list){const v=Store.getVisits();return list.map(x=>({...x,_visits:v[x.id]||0}))}
   function meta(e){const tags=(e.tags||[]).slice(0,3).map(t=>`<span class="site-meta-chip">${esc(t)}</span>`).join('');return `<div class="site-card-meta">${tags}${e._custom?`<span class="site-meta-chip">yours</span>`:''}${e._visits?`<span class="site-meta-chip site-meta-hot">🔥 ${e._visits}</span>`:''}</div>`}
@@ -31,7 +31,9 @@
     </div>`;
   }
   function render(){
-    const el=document.getElementById('content'),data=withVisits(taggedSites()).sort((a,b)=>b._visits-a._visits||a.name.localeCompare(b.name));
+    const el=document.getElementById('content');
+    if(!el)return; // the Undo toast can outlive this view — nothing to redraw once navigated away
+    const data=withVisits(taggedSites()).sort((a,b)=>b._visits-a._visits||a.name.localeCompare(b.name));
     el.innerHTML=`<div class="res-hdr">${data.length} sites</div><div class="card-grid">${data.map(card).join('')}</div>${addSitePanel()}`;
     wire();
   }
@@ -39,9 +41,9 @@
     document.querySelectorAll('[data-visit]').forEach(a=>a.onclick=()=>Store.recordVisit(a.dataset.visit));
     document.querySelectorAll('[data-remove-site]').forEach(b=>b.addEventListener('click',e=>{
       e.preventDefault();e.stopPropagation();
-      Store.removeCustomSite(b.dataset.removeSite);
-      toast('Removed');
+      const removed=Store.removeCustomSite(b.dataset.removeSite);
       render();
+      if(removed)toast('Removed',null,{label:'Undo',onClick:()=>{Store.restoreCustomSite(removed.entry,removed.index);render()}});
     }));
     const addBtn=document.getElementById('asAdd');
     if(addBtn)addBtn.onclick=()=>{
@@ -49,6 +51,8 @@
       const url=document.getElementById('asUrl').value.trim();
       if(!name){toast('Give it a name first');return}
       if(!isHttpUrl(url)){toast('Paste a valid http(s) URL first');return}
+      const host=NB.hostOf(url),existing=NB.allSites().find(s=>NB.hostOf(s.url)===host);
+      if(existing){toast(`${existing.name} is already in the directory`);return}
       Store.addCustomSite({
         name,url,
         category:document.getElementById('asCategory').value,

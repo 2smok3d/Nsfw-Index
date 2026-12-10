@@ -7,7 +7,7 @@
    there were no service worker at all.
    Bump CACHE_VERSION on any shell-file change to force a refresh.
    ============================================================ */
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v7';
 const CACHE_NAME = `noir-index-${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [

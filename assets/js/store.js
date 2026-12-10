@@ -35,8 +35,20 @@ const Store = (() => {
     set('video_bookmarks', list);
     return entry;
   }
+  // returns { entry, index } so a caller can offer undo via restoreVideoBookmark
   function removeVideoBookmark(id) {
-    set('video_bookmarks', getVideoBookmarks().filter(b => b.id !== id));
+    const list = getVideoBookmarks();
+    const index = list.findIndex(b => b.id === id);
+    if (index === -1) return null;
+    const [entry] = list.splice(index, 1);
+    set('video_bookmarks', list);
+    return { entry, index };
+  }
+  function restoreVideoBookmark(entry, index) {
+    const list = getVideoBookmarks();
+    if (list.some(b => b.id === entry.id)) return;
+    list.splice(Math.min(index, list.length), 0, entry);
+    set('video_bookmarks', list);
   }
   function updateVideoBookmark(id, patch) {
     const list = getVideoBookmarks();
@@ -73,7 +85,18 @@ const Store = (() => {
     return entry;
   }
   function removeCustomSite(id) {
-    set('custom_sites', getCustomSites().filter(s => s.id !== id));
+    const list = getCustomSites();
+    const index = list.findIndex(s => s.id === id);
+    if (index === -1) return null;
+    const [entry] = list.splice(index, 1);
+    set('custom_sites', list);
+    return { entry, index };
+  }
+  function restoreCustomSite(entry, index) {
+    const list = getCustomSites();
+    if (list.some(s => s.id === entry.id)) return;
+    list.splice(Math.min(index, list.length), 0, entry);
+    set('custom_sites', list);
   }
 
   // ── visit counts (directory — drives "most visited" ordering) ──
@@ -90,8 +113,8 @@ const Store = (() => {
 
   return {
     get, set, remove,
-    getVideoBookmarks, addVideoBookmark, removeVideoBookmark, updateVideoBookmark,
-    getCustomSites, addCustomSite, removeCustomSite,
+    getVideoBookmarks, addVideoBookmark, removeVideoBookmark, restoreVideoBookmark, updateVideoBookmark,
+    getCustomSites, addCustomSite, removeCustomSite, restoreCustomSite,
     getVisits, recordVisit,
     ageVerified, setAgeVerified,
   };
