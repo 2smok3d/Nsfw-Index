@@ -1,7 +1,7 @@
 /* ============================================================
    sites.js — the curated directory dataset.
-   Pure data, no logic. Consumed by views/directory.js and
-   views/search.js.
+   Pure data, no logic. Read everywhere through NB.allSites() (nav.js),
+   which layers any sites the visitor added themselves on top.
 
    Two categories — Taboo (step fetish, femdom, mommy domme) and
    Ebony — each a flat list distinguished internally by tags, not
@@ -14,18 +14,15 @@
      id        unique slug
      name      display name
      url       destination — the site's homepage. The in-app search
-               (views/search.js) never embeds or fetches another
+               (views/home.js) never embeds or fetches another
                site's pages — it only ranks this local metadata and
                links out directly.
      category  'taboo' or 'ebony' — must match an id in CATEGORIES
      tags      string[] — used by the tag filter chips and search
-     hot       true → curator pick, used as the hero row until real
-               visit data exists (visited sites then take over the
-               hero row automatically — see views/directory.js)
      note      short description
-     su        (optional) search-base url — when set, views/search.js
-               shows an "Open search on this site ↗" link that opens
-               `su + encodeURIComponent(query)` in a new tab. This is
+     su        (optional) search-base url — when set, Home's
+               "open this search on every site" panel shows a button
+               that opens `su + encodeURIComponent(query)` in a new tab. This is
                a plain URL, never fetched or embedded by this app —
                only set on sites whose search-URL pattern is
                confidently known (fabricating one would silently
@@ -40,14 +37,13 @@ const CATEGORIES = [
 ];
 
 const SITES = [
-  // ── featured ──
-  { id: 'momvids', name: 'MomVids', url: 'https://www.momvids.com', category: 'taboo', tags: ['taboo', 'stepmom', 'dedicated', 'free'], hot: true, note: 'Dedicated stepmom tube' },
-  { id: 'ph', name: 'PornHub', url: 'https://www.pornhub.com', su: 'https://www.pornhub.com/video/search?search=', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'milf', 'tube', 'free'], hot: true, note: 'Massive taboo, stepmom & femdom library' },
-  { id: 'xh', name: 'xHamster', url: 'https://xhamster.com', su: 'https://xhamster.com/search/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'milf', 'tube', 'free'], hot: true, note: 'Top taboo category' },
-  { id: 'sb', name: 'SpankBang', url: 'https://spankbang.com', su: 'https://spankbang.com/s/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'joi', 'tube', 'free', 'hd'], hot: true, note: 'Great quality across the board' },
-  { id: 'noodle', name: 'Noodlemagazine', url: 'https://noodlemagazine.com', su: 'https://noodlemagazine.com/video/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'tube', 'free', 'hd'], hot: true, note: 'Huge free library, consistently well-rated' },
-  { id: 'pornhoarder', name: 'PornHoarder', url: 'https://pornhoarder.tv', category: 'taboo', tags: ['tube', 'free', 'hd'], hot: true, note: 'Curated, harder-to-find full scenes' },
-  { id: 'nsfwbase', name: 'NSFWBase', url: 'https://www.nsfwbase.com', category: 'taboo', tags: ['free', 'tube'], hot: true, note: 'Multi-site search — one box searches dozens of tubes at once' },
+  { id: 'momvids', name: 'MomVids', url: 'https://www.momvids.com', category: 'taboo', tags: ['taboo', 'stepmom', 'dedicated', 'free'], note: 'Dedicated stepmom tube' },
+  { id: 'ph', name: 'PornHub', url: 'https://www.pornhub.com', su: 'https://www.pornhub.com/video/search?search=', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'milf', 'tube', 'free'], note: 'Massive taboo, stepmom & femdom library' },
+  { id: 'xh', name: 'xHamster', url: 'https://xhamster.com', su: 'https://xhamster.com/search/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'milf', 'tube', 'free'], note: 'Top taboo category' },
+  { id: 'sb', name: 'SpankBang', url: 'https://spankbang.com', su: 'https://spankbang.com/s/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'joi', 'tube', 'free', 'hd'], note: 'Great quality across the board' },
+  { id: 'noodle', name: 'Noodlemagazine', url: 'https://noodlemagazine.com', su: 'https://noodlemagazine.com/video/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'tube', 'free', 'hd'], note: 'Huge free library, consistently well-rated' },
+  { id: 'pornhoarder', name: 'PornHoarder', url: 'https://pornhoarder.tv', category: 'taboo', tags: ['tube', 'free', 'hd'], note: 'Curated, harder-to-find full scenes' },
+  { id: 'nsfwbase', name: 'NSFWBase', url: 'https://www.nsfwbase.com', category: 'taboo', tags: ['free', 'tube'], note: 'Multi-site search — one box searches dozens of tubes at once' },
 
   // ── major tubes with verified search patterns ──
   { id: 'xnxx', name: 'XNXX', url: 'https://www.xnxx.com', su: 'https://www.xnxx.com/search/', sq: 'taboo', category: 'taboo', tags: ['taboo', 'stepmom', 'femdom', 'milf', 'tube', 'free'], note: 'Huge catalog' },

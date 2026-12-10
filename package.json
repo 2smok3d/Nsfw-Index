@@ -2,7 +2,7 @@
   "name": "noir-index",
   "private": true,
   "type": "module",
-  "description": "Self-contained multi-page NSFW index — no build step required to run, this file only exists for CI tooling.",
+  "description": "Private single-page adult site directory \u2014 static HTML/CSS/JS, no build step to run it; this file only exists for CI tooling.",
   "scripts": {
     "verify": "node scripts/verify.mjs",
     "smoke": "node scripts/smoke.mjs",

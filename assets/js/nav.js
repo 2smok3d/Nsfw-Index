@@ -16,14 +16,24 @@ const NB = (() => {
   let activeId = null;
   let toastTimer;
 
-  function toast(msg, tone) {
+  // action: optional { label, onClick } — renders a button inside the
+  // toast (e.g. "Undo") and keeps it up longer so there's time to hit it
+  function toast(msg, tone, action) {
     const t = document.getElementById('toast');
     if (!t) return;
     t.textContent = msg;
+    t.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-action';
+      b.textContent = action.label;
+      b.onclick = () => { clearTimeout(toastTimer); t.classList.remove('show'); action.onClick(); };
+      t.appendChild(b);
+    }
     t.style.borderColor = tone === 'crimson' ? 'var(--crimson-bright)' : tone === 'gold' ? 'var(--gold)' : '';
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2200);
   }
 
   function buildGate() {

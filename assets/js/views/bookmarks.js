@@ -1,14 +1,20 @@
 /* Noir Index — video bookmarks. The app never fetches or previews these
-   links; you paste one in yourself (or capture it with the bookmarklet
-   below, which reads the page you're already on) and it's stored
-   locally, nothing more. Search/edit/export/import all operate on
-   that same local list — nothing here ever leaves the browser. */
+   links; you paste one in yourself (or capture it with the bookmarklet,
+   which reads the page you're already on) and it's stored locally,
+   nothing more. Search/add/edit/export/import all operate on that same
+   local list — nothing here ever leaves the browser.
+
+   Layout puts the list first: the page is mostly visited to find
+   something already saved, so search + the list sit at the top and
+   adding is one button that opens the same sheet editing uses. */
 (function(){
- const S={activeTags:new Set(),query:'',editId:null};
+ const S={activeTags:new Set(),query:'',editId:null,opener:null};
  const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const norm=s=>String(s||'').toLowerCase().normalize('NFKD').replace(/[\p{M}]/gu,'');
- function isHttpUrl(s){try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch(e){return false}}
+ const $=id=>document.getElementById(id);
+ function isHttpUrl(s){if(/\s/.test(s))return false;try{const u=new URL(s);return u.protocol==='http:'||u.protocol==='https:'}catch(e){return false}}
  function popularTags(list,n){const f={};list.forEach(b=>(b.tags||[]).forEach(t=>f[t]=(f[t]||0)+1));return Object.keys(f).sort((a,b)=>f[b]-f[a]).slice(0,n)}
+ function filtering(){return S.activeTags.size>0||!!S.query.trim()}
  function filtered(all){
   let list=S.activeTags.size?all.filter(b=>(b.tags||[]).some(t=>S.activeTags.has(t))):all;
   if(S.query.trim()){
@@ -44,72 +50,101 @@
  function card(b){
   const label=b.title||NB.hostOf(b.url);
   return `<a class="card richer-card faved" href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">
+    <div class="c-title-row">${NB.siteIcon(label,b.url)}<div class="c-name">${esc(label)}</div></div>
+    ${b.note?`<div class="c-note">${esc(b.note)}</div>`:''}
+    <div class="site-card-meta">${(b.tags||[]).slice(0,3).map(t=>`<span class="site-meta-chip">${esc(t)}</span>`).join('')}<span class="site-meta-chip">${esc(NB.hostOf(b.url))}</span></div>
     <div class="card-fav-group">
       <button class="c-fav" data-edit="${esc(b.id)}" title="Edit" aria-label="Edit ${esc(label)}">✎</button>
       <button class="c-fav on" data-remove="${esc(b.id)}" title="Remove" aria-label="Remove ${esc(label)} from saved">✕</button>
     </div>
-    <div class="c-title-row">${NB.siteIcon(label,b.url)}<div class="c-name">${esc(label)}</div></div>
-    ${b.note?`<div class="c-note">${esc(b.note)}</div>`:''}
-    <div class="site-card-meta">${(b.tags||[]).slice(0,3).map(t=>`<span class="site-meta-chip">${esc(t)}</span>`).join('')}<span class="site-meta-chip">${esc(NB.hostOf(b.url))}</span></div>
   </a>`;
  }
 
  function renderList(){
-  const el=document.getElementById('bmList');
+  const el=$('bmList');
   if(!el)return;
   const all=Store.getVideoBookmarks(),list=filtered(all);
-  const tagsEl=document.getElementById('bmTags');
-  if(tagsEl)tagsEl.innerHTML=popularTags(all,16).map(t=>`<button class="chip crimson${S.activeTags.has(t)?' on':''}" data-tag="${esc(t)}">${esc(t)}</button>`).join('');
+  const tags=popularTags(all,16);
+  $('bmTagsRow').style.display=tags.length?'':'none';
+  $('bmTags').innerHTML=tags.map(t=>`<button class="chip crimson${S.activeTags.has(t)?' on':''}" data-tag="${esc(t)}" aria-pressed="${S.activeTags.has(t)}">${esc(t)}</button>`).join('')
+   +(filtering()?`<button class="chip" id="bmClear">✕ Clear filters</button>`:'');
+  $('bmCount').textContent=all.length?(filtering()?`${list.length} of ${all.length}`:`${all.length} saved`):'';
   if(!all.length){
-   el.innerHTML=`<div class="empty"><div class="empty-icon">♥</div><div class="empty-txt">Nothing saved yet — paste a video's link below, or drag the bookmarklet above into your bookmarks bar.</div></div>`;
+   el.innerHTML=`<div class="empty"><div class="empty-icon">♥</div><div class="empty-txt">Nothing saved yet. Tap <strong>+ Add</strong> and paste a video's link, or set up one-click saving below.</div></div>`;
   }else if(!list.length){
-   el.innerHTML=`<div class="empty"><div class="empty-icon">⌕</div><div class="empty-txt">No matches. Clear the search or tag filter to see everything.</div></div>`;
+   el.innerHTML=`<div class="empty"><div class="empty-icon">⌕</div><div class="empty-txt">No matches for this search or tag filter.</div></div>`;
   }else{
-   el.innerHTML=`<div class="res-hdr">${list.length} of ${all.length} saved video${all.length===1?'':'s'}</div><div class="card-grid">${list.map(card).join('')}</div>`;
+   el.innerHTML=`<div class="card-grid bm-grid">${list.map(card).join('')}</div>`;
   }
   wire();
  }
 
- function openEdit(id){
-  const b=Store.getVideoBookmarks().find(x=>x.id===id);
-  if(!b)return;
-  S.editId=id;
-  document.getElementById('editUrl').value=b.url;
-  document.getElementById('editTitle').value=b.title||'';
-  document.getElementById('editNote').value=b.note||'';
-  document.getElementById('editTags').value=(b.tags||[]).join(', ');
-  document.getElementById('editModal').classList.add('open');
-  setTimeout(()=>document.getElementById('editUrl').focus(),30);
+ // ── add/edit sheet — one form, two modes (S.editId null = adding) ──
+ function openSheet(mode,values,opener){
+  S.editId=mode==='edit'?values.id:null;
+  S.opener=opener||document.activeElement;
+  $('sheetTitle').textContent=mode==='edit'?'Edit bookmark':'Add a video';
+  $('sheetSave').textContent=mode==='edit'?'Save changes':'Add bookmark';
+  $('fUrl').value=values.url||'';
+  $('fTitle').value=values.title||'';
+  $('fNote').value=values.note||'';
+  $('fTags').value=(values.tags||[]).join(', ');
+  $('bmSheet').classList.add('open');
+  // synchronously, never on a timer: a deferred focus can land after the
+  // user has already moved to another field and drag their typing back
+  // into this one — and iOS only raises the keyboard for a focus() made
+  // inside the tap itself
+  (values.url?$('fTitle'):$('fUrl')).focus();
  }
- function closeEdit(){
-  document.getElementById('editModal').classList.remove('open');
+ function closeSheet(){
+  $('bmSheet').classList.remove('open');
   S.editId=null;
+  if(S.opener&&document.contains(S.opener))S.opener.focus();
+  S.opener=null;
  }
- function saveEdit(){
-  if(!S.editId)return;
-  const url=document.getElementById('editUrl').value.trim();
-  if(!isHttpUrl(url)){toast('Needs a valid http(s) link');return}
-  Store.updateVideoBookmark(S.editId,{
-   url,
-   title:document.getElementById('editTitle').value,
-   note:document.getElementById('editNote').value,
-   tags:document.getElementById('editTags').value.split(','),
-  });
-  toast('Saved ✓','gold');
-  closeEdit();
+ function saveSheet(){
+  const url=$('fUrl').value.trim();
+  if(!isHttpUrl(url)){toast('Needs a valid http(s) link');$('fUrl').focus();return}
+  const fields={url,title:$('fTitle').value,note:$('fNote').value,tags:$('fTags').value.split(',')};
+  if(S.editId){
+   Store.updateVideoBookmark(S.editId,fields);
+   toast('Saved ✓','gold');
+  }else{
+   const dupe=Store.getVideoBookmarks().find(b=>b.url===url);
+   if(dupe){
+    toast('Already saved — opened it for editing','gold');
+    openSheet('edit',dupe,S.opener);
+    return;
+   }
+   Store.addVideoBookmark(fields);
+   toast('Bookmarked ♥','crimson');
+  }
+  closeSheet();
   renderList();
+ }
+
+ function removeWithUndo(id){
+  const removed=Store.removeVideoBookmark(id);
+  if(!removed)return;
+  renderList();
+  toast('Removed',null,{label:'Undo',onClick:()=>{Store.restoreVideoBookmark(removed.entry,removed.index);renderList()}});
  }
 
  function exportBookmarks(){
   const all=Store.getVideoBookmarks();
   if(!all.length){toast('Nothing to export yet');return}
-  const blob=new Blob([JSON.stringify(all,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(new Blob([JSON.stringify(all,null,2)],{type:'application/json'}));
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);
-  a.download='noir-index-bookmarks.json';
+  a.href=url;
+  a.download=`noir-index-bookmarks-${new Date().toISOString().slice(0,10)}.json`;
+  // Firefox only honors .click() on an anchor that's in the document,
+  // and revoking the URL synchronously can cancel the download before
+  // the browser has started reading it
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
-  toast('Exported ✓','gold');
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast(`Exported ${all.length} bookmark${all.length===1?'':'s'}`,'gold');
  }
  function importBookmarks(file){
   const reader=new FileReader();
@@ -119,9 +154,11 @@
    if(!Array.isArray(incoming)){toast('Expected a bookmarks export file');return}
    const seen=new Set(Store.getVideoBookmarks().map(b=>b.url));
    let added=0;
-   incoming.forEach(b=>{
+   // oldest first, so addVideoBookmark's unshift leaves them in the
+   // same newest-first order they were exported in
+   incoming.slice().reverse().forEach(b=>{
     if(!b||!isHttpUrl(b.url)||seen.has(b.url))return;
-    Store.addVideoBookmark({url:b.url,title:b.title,note:b.note,tags:b.tags});
+    Store.addVideoBookmark({url:b.url,title:b.title,note:b.note,tags:Array.isArray(b.tags)?b.tags:[]});
     seen.add(b.url);
     added++;
    });
@@ -133,107 +170,99 @@
 
  function wire(){
   document.querySelectorAll('[data-tag]').forEach(b=>b.onclick=()=>{const t=b.dataset.tag;S.activeTags.has(t)?S.activeTags.delete(t):S.activeTags.add(t);renderList()});
+  const clear=$('bmClear');
+  if(clear)clear.onclick=()=>{S.activeTags.clear();S.query='';$('bmSearch').value='';renderList();$('bmSearch').focus()};
   document.querySelectorAll('[data-remove]').forEach(b=>b.addEventListener('click',e=>{
    e.preventDefault();e.stopPropagation();
-   Store.removeVideoBookmark(b.dataset.remove);
-   toast('Removed');
-   renderList();
+   removeWithUndo(b.dataset.remove);
   }));
   document.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',e=>{
    e.preventDefault();e.stopPropagation();
-   openEdit(b.dataset.edit);
+   const bm=Store.getVideoBookmarks().find(x=>x.id===b.dataset.edit);
+   if(bm)openSheet('edit',bm,b);
   }));
  }
 
  function render(container,params){
-  S.activeTags=new Set();S.query='';S.editId=null;
+  S.activeTags=new Set();S.query='';S.editId=null;S.opener=null;
   NB.configureHeader(null);
 
   const prefill=params&&params.get('add')==='1'?{
    url:params.get('url')||'', title:params.get('title')||'', note:params.get('note')||'',
   }:null;
 
-  container.innerHTML=`<div class="eyebrow" style="margin-bottom:8px">Bookmarks</div><h1 style="font-size:1.6rem;margin-bottom:6px">Your saved videos</h1><p class="small" style="max-width:640px;margin-bottom:18px">Nothing is fetched or previewed by this app — just the link, a title, and an optional note, saved in this browser only. These also surface automatically on Home when they match your search.</p>
-
-   <div class="panel" style="padding:16px 18px;margin-bottom:16px">
-     <div class="small" style="margin-bottom:10px">⇥ Bookmarklet — drag this to your bookmarks bar, then click it while viewing any video to pull in its real title automatically</div>
-     <a class="btn btn-ghost" style="width:auto;padding:9px 16px;cursor:grab" href="${bookmarkletHref()}" onclick="return false" title="Drag me to your bookmarks bar">♥ Save to Noir Index</a>
+  container.innerHTML=`<div class="bm-head">
+     <div><div class="eyebrow" style="margin-bottom:6px">Saved</div><h1 style="font-size:1.6rem">Your videos <span class="bm-count" id="bmCount"></span></h1></div>
+     <button class="btn btn-gold" id="bmAddBtn" style="width:auto;padding:10px 18px">+ Add</button>
    </div>
 
-   <div class="panel" style="padding:16px 18px;margin-bottom:20px">
-     <div class="row">
-       <div class="field"><label>Video URL</label><input id="bmUrl" type="url" placeholder="https://…" autocomplete="off"></div>
-       <div class="field"><label>Title (optional)</label><input id="bmTitle" type="text" placeholder="What is it?" autocomplete="off"></div>
-     </div>
-     <div class="row">
-       <div class="field" style="flex:1"><label>Note (optional)</label><input id="bmNote" type="text" placeholder="Anything to remember about it" autocomplete="off"></div>
-       <div class="field" style="flex:1"><label>Tags (optional, comma separated)</label><input id="bmTagsInput" type="text" placeholder="femdom, findom…" autocomplete="off"></div>
-     </div>
-     <button class="btn btn-gold" id="bmAdd" style="width:auto;padding:10px 18px;margin-top:4px">+ Add Bookmark</button>
-   </div>
-
-   <div class="panel" style="padding:14px 16px;margin-bottom:14px">
-     <div class="row" style="align-items:center">
-       <div class="field" style="flex:2;margin-bottom:0"><input id="bmSearch" type="search" placeholder="Search your saved videos…" aria-label="Search your saved videos" autocomplete="off"></div>
-       <button class="btn btn-ghost" id="bmExport" style="width:auto;padding:9px 14px;flex:0 0 auto">⇩ Export</button>
-       <button class="btn btn-ghost" id="bmImportBtn" style="width:auto;padding:9px 14px;flex:0 0 auto">⇧ Import</button>
-       <input type="file" id="bmImportFile" accept="application/json" style="display:none">
-     </div>
-     <div class="small" style="margin-top:10px">Filter by tag</div>
-     <div id="bmTags" class="chip-row mt"></div>
+   <div class="panel bm-toolbar">
+     <input id="bmSearch" type="search" placeholder="Search titles, notes, tags, sites…" aria-label="Search your saved videos" autocomplete="off">
+     <div id="bmTagsRow"><div id="bmTags" class="chip-row" style="margin-top:10px"></div></div>
    </div>
    <div id="bmList"></div>
 
-   <div class="modal-bg" id="editModal">
-     <div class="sheet" role="dialog" aria-modal="true" aria-label="Edit bookmark">
-       <div class="sheet-handle"></div>
-       <div class="sheet-title">Edit bookmark</div>
-       <div class="field"><label>Video URL</label><input id="editUrl" type="url" autocomplete="off"></div>
-       <div class="field"><label>Title</label><input id="editTitle" type="text" autocomplete="off"></div>
-       <div class="field"><label>Note</label><input id="editNote" type="text" autocomplete="off"></div>
-       <div class="field"><label>Tags (comma separated)</label><input id="editTags" type="text" autocomplete="off"></div>
-       <div class="row">
-         <button class="btn btn-gold" id="editSave" style="width:auto;padding:10px 18px">Save</button>
-         <button class="btn btn-ghost" id="editCancel" style="width:auto;padding:10px 18px">Cancel</button>
-       </div>
+   <details class="panel bm-more">
+     <summary>One-click saving, backup &amp; restore</summary>
+     <div class="small" style="margin:12px 0 10px">Drag this to your bookmarks bar once, then click it while viewing any video — it opens this page with the video's real title already filled in, ready to save.</div>
+     <a class="btn btn-ghost" style="width:auto;padding:9px 16px;cursor:grab" href="${bookmarkletHref()}" onclick="return false" title="Drag me to your bookmarks bar">♥ Save to Noir Index</a>
+     <div class="small" style="margin:18px 0 10px">Your saved videos only exist in this browser. Export a copy to keep them safe, or import one to move them to another device.</div>
+     <div class="btn-row">
+       <button class="btn btn-ghost" id="bmExport" style="width:auto;padding:9px 14px">⇩ Export</button>
+       <button class="btn btn-ghost" id="bmImportBtn" style="width:auto;padding:9px 14px">⇧ Import</button>
+       <input type="file" id="bmImportFile" accept="application/json,.json" style="display:none">
+     </div>
+   </details>`;
+
+  // The sheet lives on <body>, not inside the view: #main is its own
+  // stacking context (z-index:1), so anything rendered in it sits under
+  // the mobile tab bar no matter its z-index — which hid Cancel.
+  const sheet=document.createElement('div');
+  sheet.className='modal-bg';
+  sheet.id='bmSheet';
+  sheet.innerHTML=`<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+     <div class="sheet-handle"></div>
+     <div class="sheet-title" id="sheetTitle">Add a video</div>
+     <div class="field"><label for="fUrl">Video URL</label><input id="fUrl" type="url" placeholder="https://…" autocomplete="off"></div>
+     <div class="field"><label for="fTitle">Title <span class="opt">optional</span></label><input id="fTitle" type="text" placeholder="What is it?" autocomplete="off"></div>
+     <div class="field"><label for="fNote">Note <span class="opt">optional</span></label><input id="fNote" type="text" placeholder="Anything to remember about it" autocomplete="off"></div>
+     <div class="field"><label for="fTags">Tags <span class="opt">optional, comma separated</span></label><input id="fTags" type="text" placeholder="femdom, findom…" autocomplete="off"></div>
+     <div class="btn-row">
+       <button class="btn btn-gold" id="sheetSave" style="width:auto;padding:10px 18px">Add bookmark</button>
+       <button class="btn btn-ghost" id="sheetCancel" style="width:auto;padding:10px 18px">Cancel</button>
      </div>
    </div>`;
+  document.getElementById('bmSheet')?.remove();
+  document.body.appendChild(sheet);
 
-  const urlEl=document.getElementById('bmUrl'),titleEl=document.getElementById('bmTitle'),noteEl=document.getElementById('bmNote'),tagsInputEl=document.getElementById('bmTagsInput');
-  if(prefill){
-   urlEl.value=prefill.url;titleEl.value=prefill.title;noteEl.value=prefill.note;
-   if(prefill.url)toast('Review the captured details, then Add Bookmark','gold');
-   history.replaceState(null,'',location.pathname+location.search+'#/bookmarks');
-  }
-  const add=()=>{
-   const url=urlEl.value.trim();
-   if(!isHttpUrl(url)){toast('Paste a valid http(s) video link first');return}
-   Store.addVideoBookmark({url,title:titleEl.value,note:noteEl.value,tags:tagsInputEl.value.split(',')});
-   toast('Bookmarked ♥','crimson');
-   urlEl.value='';titleEl.value='';noteEl.value='';tagsInputEl.value='';
-   renderList();
-  };
-  document.getElementById('bmAdd').onclick=add;
-  [urlEl,titleEl,noteEl,tagsInputEl].forEach(el=>el.addEventListener('keydown',e=>{if(e.key==='Enter')add()}));
+  $('bmAddBtn').onclick=e=>openSheet('add',{},e.currentTarget);
 
-  const searchEl=document.getElementById('bmSearch');
+  const searchEl=$('bmSearch');
   searchEl.addEventListener('input',()=>{S.query=searchEl.value;renderList()});
 
-  document.getElementById('bmExport').onclick=exportBookmarks;
-  const importFile=document.getElementById('bmImportFile');
-  document.getElementById('bmImportBtn').onclick=()=>importFile.click();
+  $('bmExport').onclick=exportBookmarks;
+  const importFile=$('bmImportFile');
+  $('bmImportBtn').onclick=()=>importFile.click();
   importFile.addEventListener('change',()=>{
    if(importFile.files[0])importBookmarks(importFile.files[0]);
    importFile.value='';
   });
 
-  const modal=document.getElementById('editModal');
-  modal.addEventListener('click',e=>{if(e.target===modal)closeEdit()});
-  document.getElementById('editSave').onclick=saveEdit;
-  document.getElementById('editCancel').onclick=closeEdit;
-  ['editUrl','editTitle','editNote','editTags'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Enter')saveEdit()}));
+  sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet()});
+  sheet.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closeSheet()}});
+  $('sheetSave').onclick=saveSheet;
+  $('sheetCancel').onclick=closeSheet;
+  ['fUrl','fTitle','fNote','fTags'].forEach(id=>$(id).addEventListener('keydown',e=>{if(e.key==='Enter')saveSheet()}));
 
   renderList();
+
+  if(prefill){
+   history.replaceState(null,'',location.pathname+location.search+'#/bookmarks');
+   openSheet('add',prefill,$('bmAddBtn'));
+   if(prefill.url)toast('Review the captured details, then save','gold');
+  }
+
+  return()=>sheet.remove();
  }
- Router.register('/bookmarks',{id:'bookmarks',title:'Bookmarks — Noir Index',render});
+ Router.register('/bookmarks',{id:'bookmarks',title:'Saved — Noir Index',render});
 })();

@@ -60,7 +60,12 @@
   }
 
   document.querySelectorAll('[data-discovery-open]').forEach(a=>a.addEventListener('click',()=>{Discovery.recordOpen(a.dataset.discoveryOpen);Store.recordVisit(a.dataset.discoveryOpen)}));
-  document.querySelectorAll('[data-remove-bm]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();Store.removeVideoBookmark(b.dataset.removeBm);toast('Removed');render(container,params)}));
+  document.querySelectorAll('[data-remove-bm]').forEach(b=>b.addEventListener('click',e=>{
+   e.preventDefault();e.stopPropagation();
+   const removed=Store.removeVideoBookmark(b.dataset.removeBm);
+   render(container,params);
+   if(removed)toast('Removed',null,{label:'Undo',onClick:()=>{Store.restoreVideoBookmark(removed.entry,removed.index);if(Router.current()==='/')render(container,params)}});
+  }));
   document.querySelectorAll('[data-fanout]').forEach(a=>a.addEventListener('click',()=>Store.recordVisit(a.dataset.fanout)));
   const fanoutToggle=document.getElementById('fanoutToggle');
   if(fanoutToggle){
